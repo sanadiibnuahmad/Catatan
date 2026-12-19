@@ -1,0 +1,754 @@
+<!DOCTYPE html>
+<html lang="id" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>RuangCatatan — Catatan dengan Folder Bersarang</title>
+
+  <!-- Kode Penghubung PWA -->
+  <link rel="manifest" href="manifest.json">
+  <meta name="theme-color" content="#4f46e5">
+  <link rel="apple-touch-icon" href="icon.png">
+
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            brand: {
+              50: '#eef2ff',
+              100: '#e0e7ff',
+              500: '#6366f1',
+              600: '#4f46e5',
+              700: '#4338ca',
+            }
+          }
+        }
+      }
+    }
+  </script>
+
+  <style>
+    /* Custom scrollbar */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.35); border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb:hover { background: rgba(148, 163, 184, 0.55); }
+
+    /* Editor styling */
+    #editorContent:empty::before {
+      content: attr(data-placeholder);
+      color: #94a3b8;
+      pointer-events: none;
+    }
+    #editorContent h1 { font-size: 1.75rem; font-weight: 700; margin: 0.75rem 0 0.5rem; }
+    #editorContent h2 { font-size: 1.35rem; font-weight: 600; margin: 0.65rem 0 0.4rem; }
+    #editorContent blockquote {
+      border-left: 4px solid #6366f1;
+      padding-left: 1rem;
+      margin: 0.75rem 0;
+      opacity: 0.85;
+      font-style: italic;
+    }
+    #editorContent ul { list-style-type: disc; padding-left: 1.5rem; margin: 0.5rem 0; }
+    #editorContent ol { list-style-type: decimal; padding-left: 1.5rem; margin: 0.5rem 0; }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 h-screen overflow-hidden flex flex-col select-none md:select-auto">
+
+  <!-- Main Container -->
+  <div class="flex flex-1 overflow-hidden relative">
+
+    <!-- Mobile Sidebar Overlay -->
+    <div id="sidebarOverlay" class="fixed inset-0 bg-black/50 z-30 hidden md:hidden" onclick="toggleSidebar(false)"></div>
+
+    <!-- Sidebar -->
+    <aside id="sidebar" class="fixed md:static inset-y-0 left-0 z-40 w-80 max-w-[85vw] bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 flex flex-col transform -translate-x-full md:translate-x-0 transition-transform duration-200 ease-in-out">
+      
+      <!-- Brand Header -->
+      <div class="p-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+        <div class="flex items-center gap-2.5">
+          <div class="w-8 h-8 rounded-lg bg-brand-600 text-white flex items-center justify-center font-bold shadow-sm">
+            R
+          </div>
+          <div>
+            <h1 class="font-bold text-sm leading-tight">RuangCatatan</h1>
+            <p id="storageBadge" class="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium">Penyimpanan Lokal</p>
+          </div>
+        </div>
+        <button onclick="toggleTheme()" title="Ganti Tema" class="p-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 transition">
+          <span id="themeIcon">☀️</span>
+        </button>
+      </div>
+
+      <!-- Quick Action Buttons -->
+      <div class="p-3 grid grid-cols-2 gap-2 border-b border-slate-200 dark:border-slate-800">
+        <button onclick="createNote(null)" class="flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-xs font-semibold transition shadow-sm">
+          <span>+</span> Catatan Baru
+        </button>
+        <button onclick="openFolderModal(null)" class="flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 text-xs font-semibold transition">
+          <span>+</span> Folder Baru
+        </button>
+      </div>
+
+      <!-- Global Search -->
+      <div class="p-3 border-b border-slate-200 dark:border-slate-800">
+        <div class="relative">
+          <input
+            type="text"
+            id="searchInput"
+            oninput="renderTree()"
+            placeholder="Cari folder atau catatan..."
+            class="w-full pl-8 pr-3 py-1.5 text-xs rounded-lg bg-slate-100 dark:bg-slate-800 border border-transparent focus:border-brand-500 focus:bg-white dark:focus:bg-slate-900 outline-none transition"
+          >
+          <span class="absolute left-2.5 top-1.5 text-slate-400 text-xs">🔍</span>
+        </div>
+      </div>
+
+      <!-- Folder & Note Tree -->
+      <div id="treeContainer" class="flex-1 overflow-y-auto p-2 space-y-0.5 text-sm"></div>
+
+      <!-- Sidebar Footer -->
+      <div class="p-3 border-t border-slate-200 dark:border-slate-800 text-[11px] text-slate-500 dark:text-slate-400 flex items-center justify-between">
+        <span id="statsText">0 folder · 0 catatan</span>
+        <button onclick="exportData()" class="hover:text-brand-600 dark:hover:text-brand-400 font-medium transition" title="Unduh Cadangan JSON">
+          Cadangkan
+        </button>
+      </div>
+    </aside>
+
+    <!-- Main Editor Area -->
+    <main class="flex-1 flex flex-col bg-slate-50 dark:bg-slate-950 overflow-hidden">
+
+      <!-- Topbar -->
+      <header class="h-14 px-4 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3 shrink-0">
+        <div class="flex items-center gap-2 min-w-0">
+          <button onclick="toggleSidebar(true)" class="md:hidden p-2 -ml-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300">
+            ☰
+          </button>
+          <nav id="breadcrumb" class="flex items-center gap-1 text-xs text-slate-500 dark:text-slate-400 overflow-x-auto whitespace-nowrap"></nav>
+        </div>
+
+        <div class="flex items-center gap-2 shrink-0">
+          <span id="saveStatus" class="text-xs text-slate-400 hidden sm:inline">Tersimpan</span>
+          <button id="saveBtn" onclick="saveCurrentNote(true)" class="hidden px-3 py-1.5 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-xs font-semibold transition shadow-sm">
+            Simpan
+          </button>
+          <button id="deleteNoteBtn" onclick="confirmDeleteActiveNote()" class="hidden px-2.5 py-1.5 rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 text-xs font-medium transition" title="Hapus catatan ini">
+            Hapus
+          </button>
+        </div>
+      </header>
+
+      <!-- Empty State -->
+      <div id="emptyState" class="flex-1 flex flex-col items-center justify-center p-6 text-center">
+        <div class="w-16 h-16 rounded-2xl bg-brand-50 dark:bg-brand-500/10 text-brand-600 dark:text-brand-400 flex items-center justify-center text-3xl mb-4">
+          📝
+        </div>
+        <h2 class="text-lg font-bold mb-1">Selamat Datang di RuangCatatan</h2>
+        <p class="text-sm text-slate-500 dark:text-slate-400 max-w-sm mb-5">
+          Pilih catatan di sidebar, atau buat folder bersarang dan catatan baru untuk mulai menulis.
+        </p>
+        <div class="flex gap-2">
+          <button onclick="createNote(null)" class="px-4 py-2 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-sm font-semibold transition">
+            + Buat Catatan Baru
+          </button>
+          <button onclick="openFolderModal(null)" class="px-4 py-2 rounded-lg bg-slate-200 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-sm font-semibold transition">
+            + Buat Folder Baru
+          </button>
+        </div>
+      </div>
+
+      <!-- Editor View -->
+      <div id="editorView" class="hidden flex-1 flex flex-col overflow-hidden">
+        <!-- Formatting Toolbar -->
+        <div class="px-4 py-2 bg-slate-100/70 dark:bg-slate-900/50 border-b border-slate-200 dark:border-slate-800 flex items-center gap-1 overflow-x-auto shrink-0">
+          <button onclick="execFmt('bold')" class="px-2.5 py-1 rounded hover:bg-slate-200 dark:hover:bg-slate-800 font-bold text-xs" title="Tebal (Ctrl+B)">B</button>
+          <button onclick="execFmt('italic')" class="px-2.5 py-1 rounded hover:bg-slate-200 dark:hover:bg-slate-800 italic text-xs" title="Miring (Ctrl+I)">I</button>
+          <button onclick="execFmt('underline')" class="px-2.5 py-1 rounded hover:bg-slate-200 dark:hover:bg-slate-800 underline text-xs" title="Garis Bawah (Ctrl+U)">U</button>
+          <span class="w-px h-4 bg-slate-300 dark:bg-slate-700 mx-1"></span>
+          <button onclick="execFmt('formatBlock', 'H1')" class="px-2 py-1 rounded hover:bg-slate-200 dark:hover:bg-slate-800 font-semibold text-xs">H1</button>
+          <button onclick="execFmt('formatBlock', 'H2')" class="px-2 py-1 rounded hover:bg-slate-200 dark:hover:bg-slate-800 font-semibold text-xs">H2</button>
+          <button onclick="execFmt('formatBlock', 'P')" class="px-2 py-1 rounded hover:bg-slate-200 dark:hover:bg-slate-800 text-xs">Normal</button>
+          <span class="w-px h-4 bg-slate-300 dark:bg-slate-700 mx-1"></span>
+          <button onclick="execFmt('insertUnorderedList')" class="px-2 py-1 rounded hover:bg-slate-200 dark:hover:bg-slate-800 text-xs">• Daftar</button>
+          <button onclick="execFmt('insertOrderedList')" class="px-2 py-1 rounded hover:bg-slate-200 dark:hover:bg-slate-800 text-xs">1. Angka</button>
+          <button onclick="execFmt('formatBlock', 'BLOCKQUOTE')" class="px-2 py-1 rounded hover:bg-slate-200 dark:hover:bg-slate-800 text-xs">“ Kutipan</button>
+        </div>
+
+        <!-- Note Body -->
+        <div class="flex-1 overflow-y-auto px-5 py-6 md:px-12 lg:px-20">
+          <div class="max-w-3xl mx-auto">
+            <input
+              type="text"
+              id="noteTitleInput"
+              oninput="scheduleAutoSave()"
+              placeholder="Judul Catatan..."
+              class="w-full text-2xl md:text-3xl font-bold bg-transparent outline-none border-none mb-2 placeholder-slate-400"
+            >
+            <p id="noteMeta" class="text-xs text-slate-400 mb-6"></p>
+            <div
+              id="editorContent"
+              contenteditable="true"
+              oninput="scheduleAutoSave()"
+              data-placeholder="Mulai menulis catatan Anda di sini..."
+              class="min-h-[50vh] outline-none leading-relaxed text-base select-text"
+            ></div>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <!-- Custom Modal -->
+  <div id="customModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-4">
+    <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xl w-full max-w-sm p-5">
+      <h3 id="modalTitle" class="text-base font-bold mb-1">Judul</h3>
+      <p id="modalDesc" class="text-xs text-slate-500 dark:text-slate-400 mb-3 hidden"></p>
+      <input
+        type="text"
+        id="modalInput"
+        class="w-full px-3 py-2 text-sm rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 focus:border-brand-500 outline-none mb-4 hidden"
+      >
+      <div class="flex justify-end gap-2">
+        <button onclick="closeModal()" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 transition">
+          Batal
+        </button>
+        <button id="modalConfirmBtn" class="px-4 py-1.5 rounded-lg text-xs font-semibold text-white bg-brand-600 hover:bg-brand-700 transition">
+          Simpan
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="fixed bottom-4 right-4 z-50 hidden px-4 py-2.5 rounded-lg shadow-lg text-xs font-semibold bg-slate-900 text-white dark:bg-white dark:text-slate-900 transition"></div>
+
+  <script>
+    const STORAGE_KEY = 'ruangcatatan_data_v2';
+    const THEME_KEY = 'ruangcatatan_theme';
+
+    // Safe Storage Wrapper (fallback to in-memory if localStorage is blocked)
+    let memoryStore = {};
+    let isMemoryFallback = false;
+
+    const safeStorage = {
+      getItem(key) {
+        try {
+          return window.localStorage.getItem(key);
+        } catch (e) {
+          isMemoryFallback = true;
+          return memoryStore[key] || null;
+        }
+      },
+      setItem(key, value) {
+        try {
+          window.localStorage.setItem(key, value);
+          return true;
+        } catch (e) {
+          isMemoryFallback = true;
+          memoryStore[key] = value;
+          return false;
+        }
+      }
+    };
+
+    // App State
+    let state = {
+      folders: [],
+      notes: [],
+      expandedFolders: {},
+      activeNoteId: null
+    };
+
+    let autoSaveTimer = null;
+    let modalCallback = null;
+
+    function uid(prefix) {
+      return prefix + '_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7);
+    }
+
+    function loadState() {
+      const raw = safeStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        try {
+          const parsed = JSON.parse(raw);
+          state.folders = Array.isArray(parsed.folders) ? parsed.folders : [];
+          state.notes = Array.isArray(parsed.notes) ? parsed.notes : [];
+          state.expandedFolders = parsed.expandedFolders || {};
+          state.activeNoteId = parsed.activeNoteId || null;
+        } catch (e) {
+          seedDefaultData();
+        }
+      } else {
+        seedDefaultData();
+      }
+      updateStorageBadge();
+    }
+
+    function seedDefaultData() {
+      const fWork = { id: 'f_work', name: 'Pekerjaan', parentId: null, createdAt: Date.now() };
+      const fProj = { id: 'f_proj', name: 'Proyek A', parentId: 'f_work', createdAt: Date.now() };
+      state.folders = [fWork, fProj];
+      state.expandedFolders = { f_work: true, f_proj: true };
+      state.notes = [
+        {
+          id: 'n_welcome',
+          title: 'Panduan RuangCatatan',
+          content: '<p>Selamat datang di <b>RuangCatatan</b>! Anda dapat membuat folder di dalam folder tanpa batas.</p><ul><li>Klik <b>+ Folder Baru</b> untuk membuat folder utama.</li><li>Gunakan tombol <b>+F</b> di samping folder untuk membuat subfolder.</li><li>Gunakan tombol <b>+C</b> di samping folder untuk membuat catatan di dalamnya.</li><li>Tekan <b>Ctrl+S</b> atau tombol <b>Simpan</b> untuk menyimpan manual.</li></ul>',
+          parentId: 'f_proj',
+          updatedAt: Date.now()
+        }
+      ];
+      state.activeNoteId = 'n_welcome';
+      persistState();
+    }
+
+    function persistState() {
+      safeStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      updateStorageBadge();
+    }
+
+    function updateStorageBadge() {
+      const badge = document.getElementById('storageBadge');
+      if (isMemoryFallback) {
+        badge.textContent = 'Mode Memori (Sandbox)';
+        badge.className = 'text-[11px] text-amber-600 dark:text-amber-400 font-medium';
+      } else {
+        badge.textContent = 'Penyimpanan Lokal';
+        badge.className = 'text-[11px] text-emerald-600 dark:text-emerald-400 font-medium';
+      }
+    }
+
+    function showToast(msg) {
+      const toast = document.getElementById('toast');
+      toast.textContent = msg;
+      toast.classList.remove('hidden');
+      clearTimeout(toast._timer);
+      toast._timer = setTimeout(() => toast.classList.add('hidden'), 2400);
+    }
+
+    // Theme
+    function initTheme() {
+      const saved = safeStorage.getItem(THEME_KEY);
+      if (saved === 'light') {
+        document.documentElement.classList.remove('dark');
+        document.getElementById('themeIcon').textContent = '🌙';
+      } else {
+        document.documentElement.classList.add('dark');
+        document.getElementById('themeIcon').textContent = '☀️';
+      }
+    }
+
+    function toggleTheme() {
+      const isDark = document.documentElement.classList.toggle('dark');
+      safeStorage.setItem(THEME_KEY, isDark ? 'dark' : 'light');
+      document.getElementById('themeIcon').textContent = isDark ? '☀️' : '🌙';
+    }
+
+    // Sidebar Mobile
+    function toggleSidebar(show) {
+      const sidebar = document.getElementById('sidebar');
+      const overlay = document.getElementById('sidebarOverlay');
+      if (show) {
+        sidebar.classList.remove('-translate-x-full');
+        overlay.classList.remove('hidden');
+      } else {
+        sidebar.classList.add('-translate-x-full');
+        overlay.classList.add('hidden');
+      }
+    }
+
+    // Modal Helpers
+    function openModal({ title, desc = '', showInput = false, defaultValue = '', confirmText = 'Simpan', danger = false, onConfirm }) {
+      document.getElementById('modalTitle').textContent = title;
+      const descEl = document.getElementById('modalDesc');
+      descEl.textContent = desc;
+      descEl.classList.toggle('hidden', !desc);
+
+      const inputEl = document.getElementById('modalInput');
+      inputEl.classList.toggle('hidden', !showInput);
+      inputEl.value = defaultValue;
+
+      const btn = document.getElementById('modalConfirmBtn');
+      btn.textContent = confirmText;
+      btn.className = danger
+        ? 'px-4 py-1.5 rounded-lg text-xs font-semibold text-white bg-rose-600 hover:bg-rose-700 transition'
+        : 'px-4 py-1.5 rounded-lg text-xs font-semibold text-white bg-brand-600 hover:bg-brand-700 transition';
+
+      modalCallback = onConfirm;
+      const modal = document.getElementById('customModal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+      if (showInput) setTimeout(() => inputEl.focus(), 50);
+    }
+
+    function closeModal() {
+      const modal = document.getElementById('customModal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+      modalCallback = null;
+    }
+
+    document.getElementById('modalConfirmBtn').onclick = () => {
+      if (modalCallback) {
+        const val = document.getElementById('modalInput').value.trim();
+        modalCallback(val);
+      }
+      closeModal();
+    };
+
+    document.getElementById('modalInput').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        document.getElementById('modalConfirmBtn').click();
+      } else if (e.key === 'Escape') {
+        closeModal();
+      }
+    });
+
+    // CRUD Folders & Notes
+    function openFolderModal(parentId) {
+      openModal({
+        title: parentId ? 'Buat Subfolder Baru' : 'Buat Folder Baru',
+        desc: 'Masukkan nama folder yang diinginkan.',
+        showInput: true,
+        confirmText: 'Buat Folder',
+        onConfirm: (name) => {
+          if (!name) return;
+          const folder = { id: uid('f'), name, parentId: parentId || null, createdAt: Date.now() };
+          state.folders.push(folder);
+          if (parentId) state.expandedFolders[parentId] = true;
+          state.expandedFolders[folder.id] = true;
+          persistState();
+          renderTree();
+          showToast(`Folder "${name}" dibuat`);
+        }
+      });
+    }
+
+    function renameFolder(folderId) {
+      const folder = state.folders.find(f => f.id === folderId);
+      if (!folder) return;
+      openModal({
+        title: 'Ganti Nama Folder',
+        showInput: true,
+        defaultValue: folder.name,
+        confirmText: 'Simpan',
+        onConfirm: (name) => {
+          if (!name) return;
+          folder.name = name;
+          persistState();
+          renderTree();
+          renderBreadcrumb();
+          showToast('Nama folder diperbarui');
+        }
+      });
+    }
+
+    function deleteFolder(folderId) {
+      const folder = state.folders.find(f => f.id === folderId);
+      if (!folder) return;
+      openModal({
+        title: `Hapus folder "${folder.name}"?`,
+        desc: 'Semua subfolder dan catatan di dalamnya juga akan dihapus.',
+        confirmText: 'Hapus',
+        danger: true,
+        onConfirm: () => {
+          const toDelete = new Set([folderId]);
+          let added = true;
+          while (added) {
+            added = false;
+            state.folders.forEach(f => {
+              if (toDelete.has(f.parentId) && !toDelete.has(f.id)) {
+                toDelete.add(f.id);
+                added = true;
+              }
+            });
+          }
+          state.folders = state.folders.filter(f => !toDelete.has(f.id));
+          state.notes = state.notes.filter(n => !toDelete.has(n.parentId));
+          if (state.activeNoteId && !state.notes.some(n => n.id === state.activeNoteId)) {
+            state.activeNoteId = state.notes[0]?.id || null;
+          }
+          persistState();
+          renderAll();
+          showToast('Folder dihapus');
+        }
+      });
+    }
+
+    function createNote(parentId) {
+      const note = {
+        id: uid('n'),
+        title: 'Catatan Tanpa Judul',
+        content: '',
+        parentId: parentId || null,
+        updatedAt: Date.now()
+      };
+      state.notes.unshift(note);
+      if (parentId) state.expandedFolders[parentId] = true;
+      state.activeNoteId = note.id;
+      persistState();
+      renderAll();
+      toggleSidebar(false);
+      setTimeout(() => {
+        const titleInput = document.getElementById('noteTitleInput');
+        titleInput.focus();
+        titleInput.select();
+      }, 50);
+      showToast('Catatan baru dibuat');
+    }
+
+    function openNote(noteId) {
+      saveCurrentNote(false);
+      state.activeNoteId = noteId;
+      persistState();
+      renderAll();
+      toggleSidebar(false);
+    }
+
+    function confirmDeleteActiveNote() {
+      const note = state.notes.find(n => n.id === state.activeNoteId);
+      if (!note) return;
+      openModal({
+        title: `Hapus catatan "${note.title || 'Tanpa Judul'}"?`,
+        desc: 'Tindakan ini tidak dapat dibatalkan.',
+        confirmText: 'Hapus',
+        danger: true,
+        onConfirm: () => {
+          state.notes = state.notes.filter(n => n.id !== note.id);
+          state.activeNoteId = state.notes[0]?.id || null;
+          persistState();
+          renderAll();
+          showToast('Catatan dihapus');
+        }
+      });
+    }
+
+    // Editor Saving
+    function scheduleAutoSave() {
+      document.getElementById('saveStatus').textContent = 'Menyimpan...';
+      clearTimeout(autoSaveTimer);
+      autoSaveTimer = setTimeout(() => saveCurrentNote(false), 500);
+    }
+
+    function saveCurrentNote(manual = false) {
+      if (!state.activeNoteId) return;
+      const note = state.notes.find(n => n.id === state.activeNoteId);
+      if (!note) return;
+      const titleEl = document.getElementById('noteTitleInput');
+      const editorEl = document.getElementById('editorContent');
+      note.title = titleEl.value.trim() || 'Catatan Tanpa Judul';
+      note.content = editorEl.innerHTML;
+      note.updatedAt = Date.now();
+      persistState();
+      document.getElementById('saveStatus').textContent = 'Tersimpan';
+      updateNoteMeta(note);
+      renderTree();
+      renderBreadcrumb();
+      if (manual) showToast('Catatan berhasil disimpan');
+    }
+
+    function execFmt(cmd, val = null) {
+      document.execCommand(cmd, false, val);
+      document.getElementById('editorContent').focus();
+      scheduleAutoSave();
+    }
+
+    function updateNoteMeta(note) {
+      const dt = new Date(note.updatedAt);
+      const formatted = dt.toLocaleString('id-ID', {
+        day: 'numeric', month: 'short', year: 'numeric',
+        hour: '2-digit', minute: '2-digit'
+      });
+      document.getElementById('noteMeta').textContent = `Terakhir diperbarui: ${formatted}`;
+    }
+
+    // Rendering Tree
+    function toggleFolderExpand(folderId) {
+      state.expandedFolders[folderId] = !state.expandedFolders[folderId];
+      persistState();
+      renderTree();
+    }
+
+    function renderTree() {
+      const container = document.getElementById('treeContainer');
+      const query = document.getElementById('searchInput').value.trim().toLowerCase();
+      container.innerHTML = '';
+
+      if (query) {
+        const matchedNotes = state.notes.filter(n =>
+          n.title.toLowerCase().includes(query) ||
+          n.content.replace(/<[^>]*>/g, '').toLowerCase().includes(query)
+        );
+        if (!matchedNotes.length) {
+          container.innerHTML = `<p class="text-xs text-slate-400 text-center py-6">Tidak ada hasil untuk "${escapeHtml(query)}"</p>`;
+        } else {
+          matchedNotes.forEach(note => container.appendChild(createNoteRow(note, 0)));
+        }
+      } else {
+        buildBranch(null, 0, container);
+        if (!state.folders.length && !state.notes.length) {
+          container.innerHTML = `<p class="text-xs text-slate-400 text-center py-6">Belum ada folder atau catatan.</p>`;
+        }
+      }
+
+      document.getElementById('statsText').textContent = `${state.folders.length} folder · ${state.notes.length} catatan`;
+    }
+
+    function buildBranch(parentId, depth, container) {
+      const folders = state.folders.filter(f => f.parentId === parentId);
+      const notes = state.notes.filter(n => n.parentId === parentId);
+
+      folders.forEach(folder => {
+        const isExpanded = !!state.expandedFolders[folder.id];
+        const row = document.createElement('div');
+        row.className = 'flex items-center justify-between gap-1 px-2 py-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800/80 transition group';
+        row.style.paddingLeft = `${depth * 14 + 8}px`;
+
+        row.innerHTML = `
+          <div class="flex items-center gap-1.5 min-w-0 flex-1 cursor-pointer" onclick="toggleFolderExpand('${folder.id}')">
+            <span class="text-[10px] text-slate-400 w-3">${isExpanded ? '▼' : '▶'}</span>
+            <span class="text-sm">${isExpanded ? '📂' : '📁'}</span>
+            <span class="text-xs font-medium truncate">${escapeHtml(folder.name)}</span>
+          </div>
+          <div class="flex items-center gap-0.5 shrink-0">
+            <button onclick="openFolderModal('${folder.id}')" title="Subfolder Baru" class="px-1.5 py-0.5 text-[10px] font-bold rounded hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-500 dark:text-slate-300">+F</button>
+            <button onclick="createNote('${folder.id}')" title="Catatan Baru di Folder Ini" class="px-1.5 py-0.5 text-[10px] font-bold rounded hover:bg-slate-200 dark:hover:bg-slate-700 text-brand-600 dark:text-brand-400">+C</button>
+            <button onclick="renameFolder('${folder.id}')" title="Ganti Nama" class="px-1 py-0.5 text-[10px] rounded hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-500">✏️</button>
+            <button onclick="deleteFolder('${folder.id}')" title="Hapus Folder" class="px-1 py-0.5 text-[10px] rounded hover:bg-rose-100 dark:hover:bg-rose-900/50 text-rose-500">🗑️</button>
+          </div>
+        `;
+        container.appendChild(row);
+
+        if (isExpanded) {
+          buildBranch(folder.id, depth + 1, container);
+        }
+      });
+
+      notes.forEach(note => container.appendChild(createNoteRow(note, depth)));
+    }
+
+    function createNoteRow(note, depth) {
+      const isActive = note.id === state.activeNoteId;
+      const row = document.createElement('div');
+      row.className = `flex items-center gap-2 px-2 py-1.5 rounded-lg cursor-pointer transition ${
+        isActive
+          ? 'bg-brand-50 dark:bg-brand-500/20 text-brand-700 dark:text-brand-300 font-semibold'
+          : 'hover:bg-slate-100 dark:hover:bg-slate-800/80 text-slate-700 dark:text-slate-300'
+      }`;
+      row.style.paddingLeft = `${depth * 14 + 24}px`;
+      row.onclick = () => openNote(note.id);
+      row.innerHTML = `
+        <span class="text-xs opacity-70">📄</span>
+        <span class="text-xs truncate flex-1">${escapeHtml(note.title || 'Catatan Tanpa Judul')}</span>
+      `;
+      return row;
+    }
+
+    function renderBreadcrumb() {
+      const nav = document.getElementById('breadcrumb');
+      const note = state.notes.find(n => n.id === state.activeNoteId);
+      if (!note) {
+        nav.innerHTML = '<span class="font-medium text-slate-600 dark:text-slate-300">RuangCatatan</span>';
+        return;
+      }
+
+      const path = [];
+      let currentFolderId = note.parentId;
+      while (currentFolderId) {
+        const f = state.folders.find(item => item.id === currentFolderId);
+        if (!f) break;
+        path.unshift(f);
+        currentFolderId = f.parentId;
+      }
+
+      const parts = ['<span>Root</span>'];
+      path.forEach(f => {
+        parts.push(`<span class="text-slate-400">›</span><span>${escapeHtml(f.name)}</span>`);
+      });
+      parts.push(`<span class="text-slate-400">›</span><span class="font-semibold text-slate-800 dark:text-slate-100 truncate">${escapeHtml(note.title || 'Catatan Tanpa Judul')}</span>`);
+      nav.innerHTML = parts.join('');
+    }
+
+    function renderEditor() {
+      const note = state.notes.find(n => n.id === state.activeNoteId);
+      const emptyState = document.getElementById('emptyState');
+      const editorView = document.getElementById('editorView');
+      const saveBtn = document.getElementById('saveBtn');
+      const deleteBtn = document.getElementById('deleteNoteBtn');
+
+      if (!note) {
+        emptyState.classList.remove('hidden');
+        editorView.classList.add('hidden');
+        saveBtn.classList.add('hidden');
+        deleteBtn.classList.add('hidden');
+        return;
+      }
+
+      emptyState.classList.add('hidden');
+      editorView.classList.remove('hidden');
+      saveBtn.classList.remove('hidden');
+      deleteBtn.classList.remove('hidden');
+
+      document.getElementById('noteTitleInput').value = note.title;
+      document.getElementById('editorContent').innerHTML = note.content;
+      document.getElementById('saveStatus').textContent = 'Tersimpan';
+      updateNoteMeta(note);
+    }
+
+    function renderAll() {
+      renderTree();
+      renderBreadcrumb();
+      renderEditor();
+    }
+
+    function exportData() {
+      const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `ruangcatatan-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast('Cadangan JSON diunduh');
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    // Keyboard shortcut Ctrl+S / Cmd+S
+    document.addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        saveCurrentNote(true);
+      }
+    });
+
+    // Init
+    initTheme();
+    loadState();
+    renderAll();
+  </script>
+
+  <!-- Skrip Pendaftaran Service Worker -->
+  <script>
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js')
+          .then(() => console.log('Service Worker terdaftar'))
+          .catch((err) => console.log('Gagal daftar SW:', err));
+      });
+    }
+  </script>
+</body>
+</html>
