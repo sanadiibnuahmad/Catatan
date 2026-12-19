@@ -1,17 +1,28 @@
 {
+  "id": "/Catatan/",
   "name": "RuangCatatan",
   "short_name": "RuangCatatan",
-  "description": "Aplikasi catatan dengan folder bersarang",
+  "description": "Aplikasi web catatan modern dengan folder bersarang tanpa batas",
   "start_url": "./index.html",
+  "scope": "./",
   "display": "standalone",
+  "orientation": "portrait",
+  "lang": "id",
   "background_color": "#0f172a",
   "theme_color": "#4f46e5",
+  "categories": ["productivity", "utilities"],
   "icons": [
     {
       "src": "icon.png",
       "sizes": "512x512",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
+    },
+    {
+      "src": "icon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
     }
   ]
 }
